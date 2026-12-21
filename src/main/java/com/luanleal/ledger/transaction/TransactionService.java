@@ -10,7 +10,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.util.UUID;
 
 @Service
@@ -30,7 +29,10 @@ public class TransactionService {
 
     @Transactional
     public TransactionResponse execute(UUID accountId, String idempotencyKey, TransactionRequest request) {
-        String requestHash = idempotencyService.hash(accountId, request);
+        // O hash e a movimentacao usam o mesmo valor normalizado: a identidade da
+        // requisicao e o efeito financeiro nao podem divergir.
+        TransactionRequest normalized = request.normalized();
+        String requestHash = idempotencyService.hash(accountId, normalized);
 
         // Reservar antes de consultar: a insercao atomica e o unico ponto que
         // decide, sob concorrencia, quem executa. Uma consulta previa seria
@@ -42,15 +44,15 @@ public class TransactionService {
         Account account = accountRepository.findByIdForUpdate(accountId)
                 .orElseThrow(() -> new AccountNotFoundException(accountId));
 
-        BigDecimal amount = request.amount().setScale(2, RoundingMode.UNNECESSARY);
+        BigDecimal amount = normalized.amount();
 
-        switch (request.type()) {
+        switch (normalized.type()) {
             case CREDIT -> account.credit(amount);
             case DEBIT-> account.debit(amount);
         }
 
         Transaction transaction = transactionRepository.save(
-                new Transaction(accountId, request.type(), amount, account.getBalance()));
+                new Transaction(accountId, normalized.type(), amount, account.getBalance()));
 
         TransactionResponse response = TransactionResponse.from(transaction);
         idempotencyService.complete(idempotencyKey, 201, response);
