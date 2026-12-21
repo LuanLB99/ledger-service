@@ -1,5 +1,6 @@
 package com.luanleal.ledger.account;
 
+import com.luanleal.ledger.shared.exception.BalanceLimitExceededException;
 import com.luanleal.ledger.shared.exception.InsufficientBalanceException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -102,5 +103,52 @@ class AccountTest {
                 .isInstanceOf(IllegalArgumentException.class);
 
         assertThat(account.getBalance()).isEqualByComparingTo("100.00");
+    }
+
+    // ---------- LED-005: teto do saldo (NUMERIC(19,2)) ----------
+
+    private static final String MAX = "99999999999999999.99";
+
+    @Test
+    @DisplayName("Crédito que resulta exatamente no saldo máximo é aceito")
+    void creditUpToMaxBalanceIsAccepted() {
+        Account account = accountWith("99999999999999999.00");
+
+        account.credit(new BigDecimal("0.99"));
+
+        assertThat(account.getBalance()).isEqualByComparingTo(MAX);
+        assertThat(Account.MAX_BALANCE).isEqualByComparingTo(MAX);
+    }
+
+    @Test
+    @DisplayName("Crédito que ultrapassa o máximo em 0.01 é recusado e o saldo permanece intacto")
+    void creditExceedingMaxByOneCentIsRejected() {
+        Account account = accountWith(MAX);
+
+        assertThatThrownBy(() -> account.credit(new BigDecimal("0.01")))
+                .isInstanceOf(BalanceLimitExceededException.class);
+
+        assertThat(account.getBalance()).isEqualByComparingTo(MAX);
+    }
+
+    @Test
+    @DisplayName("Crédito muito acima do limite é recusado e o saldo permanece intacto")
+    void creditFarAboveLimitIsRejected() {
+        Account account = accountWith("50000000000000000.00");
+
+        assertThatThrownBy(() -> account.credit(new BigDecimal("50000000000000000.00")))
+                .isInstanceOf(BalanceLimitExceededException.class);
+
+        assertThat(account.getBalance()).isEqualByComparingTo("50000000000000000.00");
+    }
+
+    @Test
+    @DisplayName("Débito válido a partir do saldo máximo subtrai normalmente")
+    void debitFromMaxBalanceSubtracts() {
+        Account account = accountWith(MAX);
+
+        account.debit(new BigDecimal("0.99"));
+
+        assertThat(account.getBalance()).isEqualByComparingTo("99999999999999999.00");
     }
 }
