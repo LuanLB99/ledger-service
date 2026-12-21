@@ -30,13 +30,11 @@ public class IdempotencyRecord {
     protected IdempotencyRecord() {
     }
 
-    public IdempotencyRecord(String key, String requestHash) {
-        this.key = key;
-        this.requestHash = requestHash;
-        this.createdAt = Instant.now();
-    }
-
     public void complete(int status, String body) {
+        if (isCompleted()) {
+            throw new IllegalStateException(
+                    "A resposta da chave '" + key + "' ja foi registrada e nao pode ser sobrescrita.");
+        }
         this.responseStatus = status;
         this.responseBody = body;
     }

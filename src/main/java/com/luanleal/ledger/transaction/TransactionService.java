@@ -11,7 +11,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.util.Optional;
 import java.util.UUID;
 
 @Service
@@ -33,13 +32,12 @@ public class TransactionService {
     public TransactionResponse execute(UUID accountId, String idempotencyKey, TransactionRequest request) {
         String requestHash = idempotencyService.hash(accountId, request);
 
-        Optional<TransactionResponse> replay =
-                idempotencyService.findCompleted(idempotencyKey, requestHash, TransactionResponse.class);
-        if (replay.isPresent()) {
-            return replay.get();
+        // Reservar antes de consultar: a insercao atomica e o unico ponto que
+        // decide, sob concorrencia, quem executa. Uma consulta previa seria
+        // redundante; com o save() antigo, era a janela explorada no LED-001.
+        if (!idempotencyService.reserve(idempotencyKey, requestHash)) {
+            return idempotencyService.replay(idempotencyKey, requestHash, TransactionResponse.class);
         }
-
-        idempotencyService.reserve(idempotencyKey, requestHash);
 
         Account account = accountRepository.findByIdForUpdate(accountId)
                 .orElseThrow(() -> new AccountNotFoundException(accountId));

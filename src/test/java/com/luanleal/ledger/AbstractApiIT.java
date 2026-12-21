@@ -14,9 +14,12 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.util.Map;
+import java.util.UUID;
 
 
 public abstract class AbstractApiIT extends AbstractIT {
@@ -25,6 +28,9 @@ public abstract class AbstractApiIT extends AbstractIT {
 
     @Autowired
     protected TestRestTemplate rest;
+
+    @Autowired
+    protected JdbcTemplate jdbc;
 
     private static Configuration jsonConfiguration() {
         ObjectMapper mapper = new ObjectMapper()
@@ -77,5 +83,30 @@ public abstract class AbstractApiIT extends AbstractIT {
 
     protected BigDecimal balanceOf(String accountId) {
         return json(get("/accounts/" + accountId)).read("$.balance", BigDecimal.class);
+    }
+
+    // ---------- verificacoes direto no banco ----------
+    // O status HTTP nao prova ausencia de efeito: estas consultas conferem o que
+    // de fato ficou persistido depois do commit (ou do rollback).
+
+    protected long transactionCount(String accountId) {
+        return jdbc.queryForObject("select count(*) from transactions where account_id = ?",
+                Long.class, UUID.fromString(accountId));
+    }
+
+    protected long transactionCount(String accountId, String type) {
+        return jdbc.queryForObject("select count(*) from transactions where account_id = ? and type = ?",
+                Long.class, UUID.fromString(accountId), type);
+    }
+
+    protected long idempotencyRecordCount(String key) {
+        return jdbc.queryForObject("select count(*) from idempotency_records where idempotency_key = ?",
+                Long.class, key);
+    }
+
+    protected Map<String, Object> idempotencyRecord(String key) {
+        return jdbc.queryForMap(
+                "select request_hash, response_status, response_body from idempotency_records where idempotency_key = ?",
+                key);
     }
 }
