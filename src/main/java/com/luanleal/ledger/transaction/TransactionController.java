@@ -1,6 +1,8 @@
 package com.luanleal.ledger.transaction;
 
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
@@ -29,7 +31,13 @@ public class TransactionController {
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public TransactionResponse create(@PathVariable UUID accountId,
-                                      @RequestHeader("Idempotency-Key") String idempotencyKey,
+                                      // Sem trim nem outra normalizacao: a chave e comparada exatamente
+                                      // como chegou, para nao fundir chaves distintas do cliente. O limite
+                                      // acompanha a coluna VARCHAR(255).
+                                      @RequestHeader("Idempotency-Key")
+                                      @NotBlank(message = "Idempotency-Key nao pode ser vazia")
+                                      @Size(max = 255, message = "Idempotency-Key deve ter no maximo 255 caracteres")
+                                      String idempotencyKey,
                                       @Valid @RequestBody TransactionRequest request) {
         return transactionService.execute(accountId, idempotencyKey, request);
     }
