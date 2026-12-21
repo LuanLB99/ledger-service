@@ -1,5 +1,8 @@
 package com.luanleal.ledger.shared.exception;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.validation.FieldError;
@@ -14,6 +17,8 @@ import java.util.stream.Collectors;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+
+    private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
     @ExceptionHandler(DomainException.class)
     public ProblemDetail handleDomain(DomainException ex) {
@@ -53,6 +58,18 @@ public class GlobalExceptionHandler {
     private ProblemDetail badRequest(String detail) {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, detail);
         problem.setTitle("Requisicao inválida");
+        return problem;
+    }
+
+    // Erro de persistencia que a validacao e as regras de dominio deveriam ter
+    // impedido: e falha do servico, nao conflito de negocio. O detalhe (SQLState,
+    // SQL, constraint) fica no log; o cliente recebe uma mensagem generica.
+    @ExceptionHandler(DataAccessException.class)
+    public ProblemDetail handleUnexpectedPersistenceFailure(DataAccessException ex) {
+        log.error("Falha inesperada de persistencia", ex);
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.INTERNAL_SERVER_ERROR,
+                "Nao foi possivel concluir a operacao. Nenhuma alteracao foi aplicada.");
+        problem.setTitle("Erro interno");
         return problem;
     }
 }
