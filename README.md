@@ -22,9 +22,11 @@ API de contas, créditos, débitos e consulta de saldo em Java 21, Spring Boot e
 
 ## Como uma movimentação funciona
 
-1. A API calcula um hash da conta e dos dados da requisição. Uma chave já concluída com o mesmo conteúdo recupera a resposta original. A reutilização com conteúdo diferente é rejeitada.
-2. Para uma nova operação, o serviço reserva a chave e obtém um bloqueio de escrita na conta.
-3. A conta aplica o crédito ou valida o saldo antes do débito. O serviço grava a movimentação com o saldo resultante e registra a resposta da operação na mesma transação do PostgreSQL.
+1. A API valida a requisição. A `Idempotency-Key` é obrigatória, não pode ser vazia e tem no máximo 255 caracteres. Ela é comparada exatamente como chega, sem normalização, e vale para todas as contas.
+2. O serviço calcula um hash da conta e dos dados da requisição, com o valor na escala de duas casas. Assim, `10`, `10.0` e `10.00` são a mesma requisição.
+3. O serviço tenta reservar a chave com `INSERT ... ON CONFLICT DO NOTHING`. Só quem insere a linha executa a operação.
+4. Se a chave já existe, a resposta original é devolvida. A reutilização com conteúdo diferente é rejeitada com 422. Se outra requisição com a mesma chave ainda está em andamento, o PostgreSQL faz a segunda esperar o commit da primeira, e ela recebe a resposta original, em vez de um erro imediato.
+5. Para uma nova operação, o serviço obtém um bloqueio de escrita na conta. A conta aplica o crédito, respeitando o saldo máximo de `99999999999999999.99`, ou valida o saldo antes do débito. O serviço grava a movimentação com o saldo resultante e registra a resposta da operação na mesma transação do PostgreSQL. Qualquer falha desfaz tudo, inclusive a reserva da chave, e uma nova tentativa com a mesma chave é processada normalmente.
 
 O bloqueio serializa as alterações na mesma conta. Isso simplifica a consistência do saldo, mas pode aumentar a espera quando há muitas requisições concorrentes para uma conta.
 
@@ -85,12 +87,14 @@ A [suíte](src/test/java) inclui testes unitários do domínio e testes de integ
 
 ### Cenários cobertos hoje
 
-- Requisição repetida com a mesma `Idempotency-Key` retorna a resposta original sem novo efeito
-- Duas requisições **simultâneas** com a mesma chave aplicam o efeito uma única vez
-- Movimentações concorrentes na mesma conta não causam lost update
-- Débito acima do saldo é recusado **e o saldo permanece intacto**
+- Requisição repetida com a mesma `Idempotency-Key` retorna a resposta original sem novo efeito e sem reescrever o registro
+- Duas requisições **simultâneas** com a mesma chave aplicam o efeito uma única vez, inclusive nos casos de ordem controlada: uma requisição que reserva depois da concorrente concluir e outra que espera uma reserva ainda não commitada
+- `10`, `10.0` e `10.00` com a mesma chave são a mesma requisição. Valor, tipo ou conta diferentes são rejeitados
+- Movimentações concorrentes na mesma conta não causam lost update, e débitos concorrentes acima do saldo são recusados na quantidade exata
+- Débito acima do saldo e crédito acima do saldo máximo são recusados **e o saldo permanece intacto**
+- Movimentação rejeitada desfaz a reserva da chave, e uma nova tentativa com a mesma chave é processada
 - Movimentação em conta inexistente é recusada com 404
-- Entrada inválida — tipo desconhecido, valor não positivo, mais de duas casas decimais, `Idempotency-Key` ausente — é recusada sem efeito no saldo
+- Entrada inválida é recusada com 400 sem efeito no saldo. Isso inclui tipo desconhecido, valor não positivo, mais de duas casas decimais e `Idempotency-Key` ausente, vazia ou com mais de 255 caracteres
 - Erros seguem RFC 7807, e a resposta chega em UTF-8 até o cliente
 
 ### Próxima etapa
